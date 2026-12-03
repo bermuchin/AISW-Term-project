@@ -32,7 +32,7 @@ SETTINGS = {
 }
 DEFAULTS = {
     'task1': dict(enable_thinking=False, do_sample=False, max_new_tokens=6144, batch_size=8, seed=0),
-    'qa':    dict(enable_thinking=False, do_sample=False, max_new_tokens=512, batch_size=8, seed=0),
+    'qa':    dict(enable_thinking=False, do_sample=False, max_new_tokens=512, batch_siz=8, seed=0),
 }
 MAX_NEW_TOKENS_CAP = {'task1': 16384, 'qa': 4096}
 CONFIG_FILE = 'agent_config.json'
