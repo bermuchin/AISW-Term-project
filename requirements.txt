@@ -1,0 +1,11 @@
+# 기본 환경 (2026-11 기준 검증 버전). 패키지를 더하거나 버전을 바꾸면 이 파일을 고치고, submission/ 과 따로 이 파일을 제출.
+torch>=2.4                 # CUDA 빌드는 환경에 맞게
+transformers==5.20.2
+peft==0.21.3
+accelerate==1.15.0
+ultralytics==8.4.216       # DLA: YOLO11n
+easyocr==1.7.2             # OCR: CRAFT + korean_g2 CRNN
+pillow>=10
+numpy>=1.26
+opencv-python-headless>=4.8
+pymupdf>=1.24              # PDF 글자 레이어 (학습 데이터 만들 때)

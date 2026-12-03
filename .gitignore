@@ -1,0 +1,39 @@
+# Python / PyTorch / Conda
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.whl
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 실행 산출물 및 임시 파일
+outputs/
+_run_qa.sh
+*.log
+
+# 데이터셋 및 파생 라인 크롭 (용량 큼)
+data/
+!data/README.md
+
+# 모델 가중치 및 학습 중간 산출물 (용량 큼)
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.onnx
+submission/weights/
+submission/train/dla_yolo/
+submission/train/runs/
+submission/train/ocr/runs/
+
+# 로컬 모델 캐시 / IDE / OS
+Qwen3-0.6B/
+.EasyOCR/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
