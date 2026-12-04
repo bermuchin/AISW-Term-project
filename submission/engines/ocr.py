@@ -1,58 +1,117 @@
-"""Offline CRAFT + B2 korean_g2 OCR engine.
-
-The harness-facing interface stays ``OCR.read(image, blocks) -> {id: text}``.
-CRAFT detects text only inside the supplied DLA block crops; B2 recognises the
-detected text using its packaged expanded character table.
-"""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
+
+
+def _clean_line_text(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = re.sub(r"\s+", " ", str(text)).strip()
+    if not cleaned or re.fullmatch(r"[-_=~.*·•]+", cleaned):
+        return ""
+    return cleaned
 
 
 def _word_rows(hits):
     """Return CRAFT/EasyOCR hits grouped into visual rows, ordered left-to-right."""
     items = []
-    for quad, text, _confidence in hits:
+    for quad, text, confidence in hits:
         if not text or not quad:
             continue
+        cleaned = _clean_line_text(text)
+        if not cleaned:
+            continue
+        if confidence is not None and float(confidence) < 0.15 and len(cleaned) <= 1:
+            continue
         xs, ys = zip(*quad)
-        items.append(((max(ys) + min(ys)) / 2, max(1, max(ys) - min(ys)), min(xs), text))
+        y_center = (max(ys) + min(ys)) / 2.0
+        box_h = max(4.0, max(ys) - min(ys))
+        items.append((y_center, box_h, min(xs), cleaned))
+
     rows = []
     for item in sorted(items, key=lambda value: (value[0], value[2])):
-        if not rows or abs(item[0] - rows[-1][0]) > .45 * min(item[1], rows[-1][1]):
+        if not rows:
+            rows.append((item[0], item[1], [item]))
+            continue
+        prev_y, prev_h, prev_words = rows[-1]
+        tol = max(6.0, 0.52 * min(item[1], prev_h))
+        if abs(item[0] - prev_y) > tol:
             rows.append((item[0], item[1], [item]))
         else:
-            center, height, words = rows[-1]
-            rows[-1] = ((center * len(words) + item[0]) / (len(words) + 1), max(height, item[1]), words + [item])
+            new_cnt = len(prev_words) + 1
+            new_y = (prev_y * len(prev_words) + item[0]) / new_cnt
+            new_h = max(prev_h, item[1])
+            rows[-1] = (new_y, new_h, prev_words + [item])
     return rows
 
 
 def _lines(hits):
-    return "\n".join(" ".join(word[3] for word in sorted(row[2], key=lambda item: item[2])) for row in _word_rows(hits))
-
-
-def _markdown_cell(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").strip()
+    rows = _word_rows(hits)
+    out_lines = []
+    for row in rows:
+        ordered = sorted(row[2], key=lambda item: item[2])
+        line = _clean_line_text(" ".join(word[3] for word in ordered))
+        if line:
+            out_lines.append(line)
+    return "\n".join(out_lines)
 
 
 def _markdown_table(hits):
-    """Render CRAFT word boxes in y/x order as a rectangular GFM table.
-
-    CRAFT supplies text boxes, not semantic table-cell borders. Each detected
-    word box is therefore a column candidate; rows are grouped by y coordinate
-    and all rows padded to a common column count. This preserves visual row and
-    column order while always yielding valid GFM.
-    """
+    """Render CRAFT word boxes in y/x order as a rectangular GFM table."""
     rows = _word_rows(hits)
     if not rows:
         return ""
-    cells = [[_markdown_cell(word[3]) for word in sorted(row[2], key=lambda item: item[2])] for row in rows]
-    width = max(map(len, cells))
-    cells = [row + [""] * (width - len(row)) for row in cells]
-    render = lambda row: "| " + " | ".join(row) + " |"
-    return "\n".join([render(cells[0]), "| " + " | ".join(["---"] * width) + " |", *map(render, cells[1:])])
 
+    # 각 단어의 대략적인 중심 x 좌표로 열 앵커를 묶음
+    word_centers = []
+    for row in rows:
+        for word in row[2]:
+            # word = (y_center, box_h, min_x, text)
+            approx_x_center = word[2] + max(10.0, len(word[3]) * 6.0)
+            word_centers.append(approx_x_center)
+
+    if not word_centers:
+        return ""
+
+    col_tol = 35.0
+    col_clusters = []
+    for xc in sorted(word_centers):
+        if not col_clusters or abs(xc - col_clusters[-1][-1]) > col_tol:
+            col_clusters.append([xc])
+        else:
+            col_clusters[-1].append(xc)
+    col_anchors = [sum(c) / len(c) for c in col_clusters]
+    num_cols = max(1, len(col_anchors))
+
+    grid = []
+    for row in rows:
+        row_cells = [""] * num_cols
+        for word in sorted(row[2], key=lambda item: item[2]):
+            xc = word[2] + max(10.0, len(word[3]) * 6.0)
+            best_col = min(range(num_cols), key=lambda idx: abs(xc - col_anchors[idx]))
+            val = _markdown_cell(_clean_line_text(word[3]))
+            if not val:
+                continue
+            if row_cells[best_col]:
+                row_cells[best_col] = f"{row_cells[best_col]} {val}".strip()
+            else:
+                row_cells[best_col] = val
+        if any(cell for cell in row_cells):
+            grid.append(row_cells)
+
+    if not grid:
+        return ""
+
+    render = lambda r: "| " + " | ".join(r) + " |"
+    return "\n".join([render(grid[0]), "| " + " | ".join(["---"] * num_cols) + " |", *map(render, grid[1:])])
+
+def _markdown_cell(value: str) -> str:
+    if not value:
+        return ""
+    cleaned = re.sub(r"\s+", " ", str(value)).strip()
+    return cleaned.replace("|", r"\|")
 
 class OCR:
     def __init__(self, weights_dir, cfg):
